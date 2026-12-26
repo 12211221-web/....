@@ -10,8 +10,9 @@
 <style>
   *{box-sizing:border-box}
   html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#d8cba2;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
-  body{cursor:none}
-  canvas{position:fixed;inset:0;display:block;width:100%;height:100%;outline:none;touch-action:none}
+  @supports (height:100dvh){html,body{height:100dvh}}
+  body{position:fixed;inset:0;cursor:none}
+  canvas{position:fixed;inset:0;display:block;width:100vw;height:100%;outline:none;touch-action:none}
   html:fullscreen,html:fullscreen body{width:100%;height:100%;overflow:hidden}
   html:fullscreen canvas{width:100vw;height:100vh}
   /* Lightweight film/VHS treatment: gradients only, no fullscreen blur or shader noise. */
@@ -100,7 +101,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   let renderScale = MAX_RENDER_SCALE;
   const renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance', precision:'mediump'});
   renderer.setPixelRatio(renderScale);
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
   // Shadows are intentionally disabled to keep the scene light and avoid visual glitches.
   renderer.shadowMap.enabled = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -711,51 +712,81 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
     if(!document.fullscreenElement&&document.documentElement.requestFullscreen){try{const p=document.documentElement.requestFullscreen({navigationUI:'hide'});if(p&&p.catch)p.catch(()=>{});}catch(e){}}
   }
   let audioHasStarted=false;
+  let audioStartAttempts=0;
+
   function tryPlayBackgroundTrackFromGesture(){
     if(!backgroundTrack||ended)return;
     backgroundTrack.loop=true;
     backgroundTrack.muted=false;
-    backgroundTrack.volume=.82;
+    backgroundTrack.volume=1;
     backgroundTrack.playsInline=true;
     backgroundTrack.setAttribute('playsinline','');
     backgroundTrack.setAttribute('webkit-playsinline','');
     try{
-      // The MP3 is embedded in this HTML, so no relative asset path can fail on GitHub Pages.
+      // Use the native audio element directly. This avoids routing the embedded
+      // data-URL MP3 through WebAudio, which can be silenced by opaque-origin/CORS rules.
       const playPromise=backgroundTrack.play();
+      audioStartAttempts++;
       if(playPromise&&playPromise.then){
-        playPromise.then(()=>{audioHasStarted=true;}).catch(()=>{audioHasStarted=false;});
+        playPromise.then(()=>{audioHasStarted=true;}).catch(error=>{
+          audioHasStarted=false;
+          console.warn('Background music playback was blocked; retrying on the next input.',error);
+        });
       }else{audioHasStarted=true;}
-    }catch(e){audioHasStarted=false;}
+    }catch(error){
+      audioHasStarted=false;
+      console.warn('Background music could not start.',error);
+    }
   }
+
   function startAudio(){
     if(!backgroundTrack)return;
     backgroundTrack.loop=true;
     backgroundTrack.preload='auto';
     backgroundTrack.muted=false;
-    backgroundTrack.volume=.82;
+    backgroundTrack.volume=1;
     backgroundTrack.playsInline=true;
     backgroundTrack.setAttribute('playsinline','');
     backgroundTrack.setAttribute('webkit-playsinline','');
-    try{backgroundTrack.currentTime=0;}catch(e){}
-    // Called synchronously from the user's first click/touch, before requesting fullscreen.
+    if(audioStartAttempts===0){try{backgroundTrack.currentTime=0;}catch(error){}}
+    // Start native media immediately inside a trusted pointer/touch gesture.
     tryPlayBackgroundTrackFromGesture();
   }
+
   function begin(fromTouch=false){
-    if(started||ended){if(started&&!ended&&backgroundTrack&&backgroundTrack.paused)tryPlayBackgroundTrackFromGesture();return;}
-    started=true;startAt=performance.now()/1000;startAudio();tryImmersion(fromTouch);
+    if(started||ended){
+      if(started&&!ended&&backgroundTrack&&backgroundTrack.paused)tryPlayBackgroundTrackFromGesture();
+      return;
+    }
+    started=true;
+    startAt=performance.now()/1000;
+    startAudio();
+    tryImmersion(fromTouch);
   }
-  // Some mobile browsers reject play() while fullscreen is being requested.
-  // Retry on later real gestures. The first call still occurs synchronously in begin().
+
+  // Desktop: start on pointerdown rather than waiting for click. The play() call
+  // therefore occurs in the trusted mouse gesture before fullscreen/pointer lock.
+  document.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'||ended)return;
+    if(!started)begin(false);
+    else if(backgroundTrack&&backgroundTrack.paused)tryPlayBackgroundTrackFromGesture();
+  },{capture:true});
+
+  // Retry only after another real user action if the browser rejected the first play().
   const retryAudioFromGesture=()=>{
     if(started&&!ended&&backgroundTrack&&backgroundTrack.paused)tryPlayBackgroundTrackFromGesture();
   };
-  document.addEventListener('pointerdown',retryAudioFromGesture,{capture:true});
+  document.addEventListener('pointerup',retryAudioFromGesture,{capture:true});
   document.addEventListener('touchend',retryAudioFromGesture,{capture:true,passive:true});
   document.addEventListener('click',retryAudioFromGesture,{capture:true});
+  document.addEventListener('keydown',retryAudioFromGesture,{capture:true});
   backgroundTrack.addEventListener('playing',()=>{audioHasStarted=true;});
-  backgroundTrack.addEventListener('error',()=>{audioHasStarted=false;});
+  backgroundTrack.addEventListener('error',()=>{audioHasStarted=false;console.warn('Background audio source error.');});
   backgroundTrack.addEventListener('pause',()=>{if(!ended)audioHasStarted=false;});
-  canvas.addEventListener('click',()=>{if(!started)begin();else if(!ended)tryImmersion();});
+  canvas.addEventListener('click',()=>{
+    if(!started)begin(false);
+    else if(!ended&&backgroundTrack&&backgroundTrack.paused)tryPlayBackgroundTrackFromGesture();
+  });
 
   function updateJoystick(event){
     const radius=48;
@@ -777,29 +808,51 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   const releaseJoystick=e=>{if(e.pointerId!==joystickPointerId)return;e.preventDefault();resetJoystick();};
   moveZone.addEventListener('pointerup',releaseJoystick);moveZone.addEventListener('pointercancel',releaseJoystick);moveZone.addEventListener('lostpointercapture',resetJoystick);
   lookZone.addEventListener('pointerdown',e=>{
-    if(e.pointerType!=='touch'||ended||transitioning||lookPointerId!==null||e.clientX<window.innerWidth*.49)return;
-    e.preventDefault();begin(true);tryPlayBackgroundTrackFromGesture();lookPointerId=e.pointerId;lookLastX=e.clientX;lookLastY=e.clientY;lookZone.setPointerCapture(e.pointerId);
+    if(e.pointerType!=='touch'||ended||transitioning||lookPointerId!==null)return;
+    e.preventDefault();
+    begin(true);
+    tryPlayBackgroundTrackFromGesture();
+    lookPointerId=e.pointerId;
+    lookLastX=e.clientX;
+    lookLastY=e.clientY;
+    lookZone.setPointerCapture(e.pointerId);
   });
-  // Mobile touch-look is deliberately damped. Fullscreen/browser-bar changes can
-  // create a one-frame pointer jump; ignoring that delta prevents the camera from
-  // suddenly pitching toward the ground. Horizontal look stays responsive.
+
+  // Rebase touch coordinates after fullscreen/orientation changes. Some mobile
+  // browsers briefly report coordinates from the old viewport; that one delta
+  // is ignored, while normal vertical and horizontal drags remain enabled.
   let ignoreTouchLookUntil=0;
-  function suppressTouchLookJump(ms=420){ignoreTouchLookUntil=Math.max(ignoreTouchLookUntil,performance.now()+ms);}
+  function suppressTouchLookJump(ms=260){
+    ignoreTouchLookUntil=Math.max(ignoreTouchLookUntil,performance.now()+ms);
+  }
   lookZone.addEventListener('pointermove',e=>{
     if(e.pointerId!==lookPointerId||ended||transitioning)return;
     e.preventDefault();
-    const rawDx=e.clientX-lookLastX,rawDy=e.clientY-lookLastY;
-    lookLastX=e.clientX;lookLastY=e.clientY;
+
+    const rawDx=e.clientX-lookLastX;
+    const rawDy=e.clientY-lookLastY;
+    lookLastX=e.clientX;
+    lookLastY=e.clientY;
+
     if(performance.now()<ignoreTouchLookUntil)return;
-    // Ignore abnormal deltas caused by viewport/fullscreen changes or pointer capture.
-    if(Math.abs(rawDx)>90||Math.abs(rawDy)>90)return;
-    const dx=Math.max(-38,Math.min(38,rawDx));
-    const dy=Math.max(-24,Math.min(24,rawDy));
-    targetYaw-=dx*.00245;
-    targetPitch-=dy*.00048;
-    // Small vertical look range keeps the horizon stable while still allowing a slight glance up/down.
-    targetPitch=Math.max(-.16,Math.min(.14,targetPitch));
-    cameraMotionBlur=Math.max(cameraMotionBlur,Math.min(.8,Math.hypot(dx,dy)*.009));
+
+    // Mobile browsers can report small clientY jitters while the address bar,
+    // viewport or fullscreen UI settles. Ignore implausible jumps instead of
+    // translating them into a sudden downward camera pitch.
+    if(Math.abs(rawDx)>100||Math.abs(rawDy)>72)return;
+
+    const dx=Math.max(-36,Math.min(36,rawDx));
+    const dy=Math.abs(rawDy)<1.8?0:Math.max(-18,Math.min(18,rawDy));
+
+    // Keep the horizontal look responsive, but make vertical touch look calmer.
+    // A swipe still looks both up and down; accidental palm movement cannot
+    // drive the view into the ground as easily.
+    targetYaw-=dx*.0028;
+    targetPitch-=dy*.00185;
+    targetPitch=Math.max(-.43,Math.min(.43,targetPitch));
+
+    const turnSpeed=Math.hypot(dx,dy);
+    cameraMotionBlur=Math.max(cameraMotionBlur,Math.min(.65,turnSpeed*.0045));
   });
   const releaseLook=e=>{if(e.pointerId===lookPointerId)lookPointerId=null;};
   lookZone.addEventListener('pointerup',releaseLook);lookZone.addEventListener('pointercancel',releaseLook);lookZone.addEventListener('lostpointercapture',releaseLook);
@@ -898,9 +951,9 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   }
 
   function updateCamera(dt){
-    // Exponential easing gives the mouse view a subtle, dreamlike glide
-    // while still following quick turns promptly.
-    const lookEase=1-Math.exp(-dt*19);
+    // The horizon follows a damped camera target on both desktop and touch.
+    // Touch pitch is limited at input time to prevent sudden flips, not locked.
+    const lookEase=1-Math.exp(-dt*(touchCapable?14:19));
     const yawDifference=Math.atan2(Math.sin(targetYaw-yaw),Math.cos(targetYaw-yaw));
     yaw+=yawDifference*lookEase;
     pitch+=(targetPitch-pitch)*lookEase;
@@ -965,33 +1018,44 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
       else if(averageFrameMs<17.2)nextScale=Math.min(MAX_RENDER_SCALE,renderScale+.04);
       if(Math.abs(nextScale-renderScale)>.005){
         renderScale=nextScale;
-        renderer.setPixelRatio(renderScale);
-        renderer.setSize(window.innerWidth,window.innerHeight,true);
+        // Re-use the actual canvas CSS rectangle. Do not size the drawing buffer
+        // from innerWidth/innerHeight: on mobile those can change as browser bars
+        // expand/collapse and make the ground/horizon appear to jump.
+        resize();
       }
       perfWindowStart=now;perfFrameCount=0;perfFrameTime=0;
     }
   }
   requestAnimationFrame(animate);
   function resize(){
-    const viewport=window.visualViewport;
-    const width=Math.max(1,Math.round(viewport?viewport.width:(window.innerWidth||document.documentElement.clientWidth)));
-    const height=Math.max(1,Math.round(viewport?viewport.height:(window.innerHeight||document.documentElement.clientHeight))); 
+    // Use the real CSS canvas rectangle rather than visualViewport. On phones,
+    // visualViewport changes while browser bars animate and can make the horizon
+    // appear to jump even though the camera itself has not moved.
+    const rect=canvas.getBoundingClientRect();
+    const width=Math.max(1,Math.round(rect.width||window.innerWidth||document.documentElement.clientWidth));
+    const height=Math.max(1,Math.round(rect.height||window.innerHeight||document.documentElement.clientHeight));
     camera.aspect=width/height;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(renderScale);
-    // updateStyle=true is essential: it updates both the WebGL drawing buffer
-    // and the canvas CSS dimensions when the browser enters/exits fullscreen.
     renderer.setSize(width,height,false);
   }
-  window.addEventListener('resize',resize,{passive:true});
-  if(window.visualViewport){
-    window.visualViewport.addEventListener('resize',resize,{passive:true});
-    window.visualViewport.addEventListener('scroll',resize,{passive:true});
-  }
+  window.addEventListener('resize',()=>{
+    suppressTouchLookJump(520);
+    requestAnimationFrame(resize);
+  },{passive:true});
   document.addEventListener('fullscreenchange',()=>{suppressTouchLookJump(520);requestAnimationFrame(resize);});
   document.addEventListener('webkitfullscreenchange',()=>{suppressTouchLookJump(520);requestAnimationFrame(resize);});
-  window.addEventListener('orientationchange',()=>{suppressTouchLookJump(650);setTimeout(resize,120);},{passive:true});
-  if(window.visualViewport){window.visualViewport.addEventListener('resize',()=>suppressTouchLookJump(360),{passive:true});}
+  window.addEventListener('orientationchange',()=>{suppressTouchLookJump(700);setTimeout(resize,220);},{passive:true});
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',()=>{
+      // Mobile browser bars may change the visual viewport without a regular
+      // window resize. Rebase touch look briefly so that change is not read as
+      // a finger gesture that tilts the camera toward the ground.
+      suppressTouchLookJump(520);
+      requestAnimationFrame(resize);
+    },{passive:true});
+  }
+  requestAnimationFrame(resize);
 })();
 </script>
 </body>

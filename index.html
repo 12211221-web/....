@@ -6,44 +6,36 @@
 <meta name="theme-color" content="#d8cba2">
 <meta name="robots" content="noindex,nofollow">
 <title> </title>
-<!-- The Field Dream Edition: embedded soundtrack + stronger analog film treatment. -->
+<!-- The Field Dream Edition: corrected grass colours, smooth camera and adaptive frame rendering. -->
 <style>
   *{box-sizing:border-box}
   html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#d8cba2}
   body{cursor:none}
-  canvas{display:block;width:100%;height:100%;outline:none}
+  canvas{position:fixed;inset:0;display:block;width:100vw;height:100vh;outline:none}
+  html:fullscreen,html:fullscreen body{width:100%;height:100%;overflow:hidden}
+  html:fullscreen canvas{width:100vw;height:100vh}
+  /* Lightweight film/VHS treatment: gradients only, no fullscreen blur or shader noise. */
   #film{
-    position:fixed;inset:0;pointer-events:none;z-index:5;opacity:.22;
-    background-image:
-      repeating-linear-gradient(0deg,rgba(55,43,25,.075) 0px,rgba(55,43,25,.075) 1px,transparent 1px,transparent 4px),
-      radial-gradient(ellipse at center,transparent 43%,rgba(62,48,27,.22) 100%),
-      linear-gradient(180deg,rgba(255,238,194,.045),rgba(90,69,36,.055));
-    mix-blend-mode:soft-light;
-    animation:filmBreath 7s steps(2,end) infinite;
-  }
-  @keyframes filmBreath{0%,100%{opacity:.19}48%{opacity:.24}52%{opacity:.20}}
-  /* Noticeable fine VHS scanlines plus a slow, faint tracking band. */
-  #vhs{
-    position:fixed;inset:0;pointer-events:none;z-index:6;opacity:.25;
+    position:fixed;inset:0;pointer-events:none;z-index:5;opacity:.27;
     background:
-      repeating-linear-gradient(0deg,rgba(17,16,14,.20) 0px,rgba(17,16,14,.20) 1px,transparent 1px,transparent 4px),
-      repeating-linear-gradient(90deg,transparent 0px,rgba(255,235,205,.018) 1px,transparent 3px);
-    mix-blend-mode:soft-light;overflow:hidden;
+      radial-gradient(ellipse at center,transparent 48%,rgba(54,42,25,.18) 100%),
+      linear-gradient(180deg,rgba(255,238,194,.04),rgba(90,69,36,.05));
+  }
+  #vhs{
+    position:fixed;inset:0;pointer-events:none;z-index:6;opacity:.13;overflow:hidden;
+    background:repeating-linear-gradient(0deg,rgba(24,21,17,.17) 0px,rgba(24,21,17,.17) 1px,transparent 1px,transparent 5px);
   }
   #vhs::after{
-    content:"";position:absolute;left:0;right:0;top:-16%;height:10%;
-    background:linear-gradient(180deg,transparent,rgba(255,245,220,.13),rgba(45,37,25,.06),transparent);
-    animation:trackingBand 10s linear infinite;
+    content:"";position:absolute;left:0;right:0;top:-18%;height:7%;
+    background:linear-gradient(180deg,transparent,rgba(255,245,220,.10),rgba(45,37,25,.035),transparent);
+    animation:trackingBand 16s linear infinite;will-change:transform;
   }
-  @keyframes trackingBand{from{transform:translateY(0)}to{transform:translateY(1160%)}}
-  #grain{position:fixed;inset:0;pointer-events:none;z-index:7;opacity:.105;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.82'/%3E%3C/svg%3E");mix-blend-mode:soft-light;}
-  /* A soft lens vignette with real edge-only blur; the centre remains sharp. */
+  @keyframes trackingBand{from{transform:translateY(0)}to{transform:translateY(1680%)}}
+  /* No SVG turbulence or backdrop-filter: the vignette is inexpensive and static. */
+  #grain{display:none}
   #edge-softness{
-    position:fixed;inset:0;pointer-events:none;z-index:8;opacity:.56;
-    background:radial-gradient(ellipse 75% 77% at 50% 48%,transparent 49%,rgba(49,37,22,.07) 78%,rgba(29,24,17,.18) 100%);
-    -webkit-backdrop-filter:blur(1.55px);backdrop-filter:blur(1.55px);
-    -webkit-mask-image:radial-gradient(ellipse 75% 77% at 50% 48%,transparent 53%,rgba(0,0,0,.98) 100%);
-    mask-image:radial-gradient(ellipse 75% 77% at 50% 48%,transparent 53%,rgba(0,0,0,.98) 100%);
+    position:fixed;inset:0;pointer-events:none;z-index:8;opacity:.38;
+    background:radial-gradient(ellipse 76% 78% at 50% 48%,transparent 53%,rgba(49,37,22,.055) 80%,rgba(29,24,17,.17) 100%);
   }
   #veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:10;transition:opacity .65s ease}
   #night-message{
@@ -58,10 +50,9 @@
   #night-message.visible{
     visibility:visible;opacity:.48;transform:translate(-50%,-50%);
   }
-  html.night #film{opacity:.16;filter:sepia(0) hue-rotate(180deg)}
-  html.night #vhs{opacity:.28}
-  html.night #grain{opacity:.12}
-  html.night #edge-softness{opacity:.62;-webkit-backdrop-filter:blur(1.8px);backdrop-filter:blur(1.8px)}
+  html.night #film{opacity:.22}
+  html.night #vhs{opacity:.11}
+  html.night #edge-softness{opacity:.42}
 </style>
 </head>
 <body>
@@ -72,8 +63,11 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 (() => {
   'use strict';
 
-  const renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:'low-power'});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+  const MAX_RENDER_SCALE = Math.min(window.devicePixelRatio || 1, 1.0);
+  const MIN_RENDER_SCALE = 0.58;
+  let renderScale = MAX_RENDER_SCALE;
+  const renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance', precision:'mediump'});
+  renderer.setPixelRatio(renderScale);
   renderer.setSize(window.innerWidth, window.innerHeight);
   // Shadows are intentionally disabled to keep the scene light and avoid visual glitches.
   renderer.shadowMap.enabled = false;
@@ -83,6 +77,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   document.body.insertBefore(renderer.domElement, document.getElementById('film'));
   const canvas = renderer.domElement;
   const veil = document.getElementById('veil');
+  const edgeSoftness = document.getElementById('edge-softness');
   const message = document.getElementById('night-message');
   const messageSpan = message.querySelector('span');
 
@@ -183,7 +178,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
       const col=Math.random()<.52?'rgba(40,67,31,.16)':'rgba(178,163,91,.12)';
       g.fillStyle=col;g.beginPath();g.ellipse(x,y,rx,ry,Math.random()*Math.PI,0,Math.PI*2);g.fill();
     }
-    for(let i=0;i<14500;i++){
+    for(let i=0;i<6500;i++){
       const x=Math.random()*512,y=Math.random()*512;
       const palette=['rgba(37,66,30,.36)','rgba(82,111,49,.34)','rgba(137,147,75,.23)','rgba(177,153,83,.18)'];
       g.strokeStyle=palette[(Math.random()*palette.length)|0];
@@ -192,15 +187,15 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
     }
     const tex=new THREE.CanvasTexture(c);
     tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
-    tex.repeat.set(48,48);
+    tex.repeat.set(38,38);
     tex.colorSpace=THREE.SRGBColorSpace;
-    tex.anisotropy=2;
+    tex.anisotropy=1;
     return tex;
   }
   const grassTex=makeGrassTexture();
   const ground=new THREE.Mesh(
     new THREE.PlaneGeometry(700,700),
-    new THREE.MeshStandardMaterial({map:grassTex,color:'#d0c28d',roughness:1})
+    new THREE.MeshLambertMaterial({map:grassTex,color:'#d0c28d'})
   );
   ground.rotation.x=-Math.PI/2;ground.position.y=-.055;scene.add(ground);
 
@@ -209,20 +204,22 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   function createGrassBlades(){
     let seed=73129;
     const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
-    const tuftCount=6500,bladesPerTuft=3,count=tuftCount*bladesPerTuft;
+    const tuftCount=1300,bladesPerTuft=2,count=tuftCount*bladesPerTuft;
     const bladeGeo=new THREE.PlaneGeometry(1,1);
     bladeGeo.translate(0,.5,0); // blade base sits on the ground
-    const bladeMat=new THREE.MeshStandardMaterial({
-      color:'#ffffff',side:THREE.DoubleSide,roughness:1
+    // InstancedMesh.setColorAt() provides instanceColor. Do not enable
+    // vertexColors here: the blade geometry has no per-vertex color attribute.
+    const bladeMat=new THREE.MeshLambertMaterial({
+      color:'#ffffff',side:THREE.DoubleSide
     });
     const mesh=new THREE.InstancedMesh(bladeGeo,bladeMat,count);
     mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
     const dummy=new THREE.Object3D();
     const axis=new THREE.Vector3(0,1,0);
     const palette=[
-      new THREE.Color('#536e37'),new THREE.Color('#688344'),
-      new THREE.Color('#7f934b'),new THREE.Color('#9a9958'),
-      new THREE.Color('#405f32')
+      new THREE.Color('#648344'),new THREE.Color('#78994f'),
+      new THREE.Color('#8ea65a'),new THREE.Color('#a9a66a'),
+      new THREE.Color('#506f38')
     ];
     let n=0;
     for(let t=0;t<tuftCount;t++){
@@ -258,7 +255,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   // Subtle paired wheel ruts lead away through the meadow. They sit almost
   // flush with the grass and are intentionally low-contrast, like worn tracks.
   const rutMaterial=new THREE.MeshStandardMaterial({
-    color:'#766d4d',roughness:1,transparent:true,opacity:.24,depthWrite:false
+    color:'#766d4d',transparent:true,opacity:.22,depthWrite:false
   });
   function createWheelRut(side){
     const positions=[],indices=[];
@@ -288,11 +285,11 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   // A broken, irregular treeline sits far out around the field, giving the
   // horizon a real sense of scale without turning the location into a forest.
   // Trunks and foliage are instanced to keep draw calls low on older PCs.
-  const treeCanopyMaterial=new THREE.MeshStandardMaterial({
-    color:'#ffffff',roughness:1,flatShading:true
+  const treeCanopyMaterial=new THREE.MeshLambertMaterial({
+    color:'#ffffff',flatShading:true
   });
-  const treeTrunkMaterial=new THREE.MeshStandardMaterial({
-    color:'#ffffff',roughness:1,flatShading:true
+  const treeTrunkMaterial=new THREE.MeshLambertMaterial({
+    color:'#ffffff',flatShading:true
   });
   const treePositions=[
     [-247,-190,1.08],[-220,-213,.82],[-194,-184,1.00],[-160,-222,1.14],
@@ -353,10 +350,48 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 
   // A small run of old utility poles and sagging overhead wires gives the
   // distance a believable rural reference point. No dynamic shadows are used.
-  const poleWoodMaterial=new THREE.MeshStandardMaterial({color:'#786b50',roughness:1});
-  const crossarmMaterial=new THREE.MeshStandardMaterial({color:'#8a7958',roughness:1});
-  const insulatorMaterial=new THREE.MeshStandardMaterial({color:'#c0b59a',roughness:.85});
+  const poleWoodMaterial=new THREE.MeshLambertMaterial({color:'#786b50'});
+  const crossarmMaterial=new THREE.MeshLambertMaterial({color:'#8a7958'});
+  const insulatorMaterial=new THREE.MeshLambertMaterial({color:'#c0b59a'});
   const wireMaterial=new THREE.LineBasicMaterial({color:'#5d594b',transparent:true,opacity:.66});
+
+  // Merge static meshes with matching materials into fewer draw calls.
+  function mergeStaticMeshes(group){
+    const buckets=new Map();
+    const meshes=group.children.filter(child=>child.isMesh && !child.isInstancedMesh);
+    for(const child of meshes){
+      child.updateMatrix();
+      const geometry=child.geometry.clone();
+      geometry.applyMatrix4(child.matrix);
+      const flat=geometry.index?geometry.toNonIndexed():geometry;
+      const names=Object.keys(flat.attributes).sort();
+      const signature=child.material.uuid+'|'+names.join(',');
+      if(!buckets.has(signature))buckets.set(signature,{material:child.material,names,geometries:[],originals:[]});
+      const bucket=buckets.get(signature);bucket.geometries.push(flat);bucket.originals.push(child);
+    }
+    for(const bucket of buckets.values()){
+      if(bucket.geometries.length<2)continue;
+      try{
+        const merged=new THREE.BufferGeometry();
+        for(const name of bucket.names){
+          const attrs=bucket.geometries.map(g=>g.getAttribute(name));
+          const itemSize=attrs[0].itemSize;
+          const total=attrs.reduce((n,a)=>n+a.array.length,0);
+          const array=new Float32Array(total);let offset=0;
+          for(const attr of attrs){array.set(attr.array,offset);offset+=attr.array.length;}
+          merged.setAttribute(name,new THREE.BufferAttribute(array,itemSize,attrs[0].normalized));
+        }
+        merged.computeBoundingSphere();
+        bucket.merged=merged;
+      }catch(error){bucket.merged=null;}
+    }
+    for(const bucket of buckets.values()){
+      if(!bucket.merged)continue;
+      for(const child of bucket.originals){group.remove(child);child.geometry.dispose();}
+      group.add(new THREE.Mesh(bucket.merged,bucket.material));
+    }
+  }
+
   function createUtilityLine(){
     const group=new THREE.Group();
     const poleGeo=new THREE.CylinderGeometry(.17,.25,9.2,6);
@@ -392,6 +427,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
       );
       group.add(line);
     }
+    mergeStaticMeshes(group);
     scene.add(group);
     return group;
   }
@@ -409,7 +445,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   // A single equirectangular 2D cloud texture wraps the entire inside of the sky.
   // It is a flat image layer (PNG-like), not a collection of 3D puff objects.
   function makeSkyCloudTexture(){
-    const c=document.createElement('canvas');c.width=2048;c.height=1024;
+    const c=document.createElement('canvas');c.width=1024;c.height=512;
     const ctx=c.getContext('2d');
     let seed=9137;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
     ctx.clearRect(0,0,c.width,c.height);
@@ -457,7 +493,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   }
   const cloudPanorama=makeSkyCloudTexture();
   const cloudShell=new THREE.Mesh(
-    new THREE.SphereGeometry(350,48,32),
+    new THREE.SphereGeometry(350,24,12),
     new THREE.MeshBasicMaterial({
       map:cloudPanorama,color:'#fff8e5',transparent:true,opacity:.88,
       side:THREE.BackSide,depthWrite:false,toneMapped:false
@@ -467,16 +503,16 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   scene.add(cloudShell);
 
   const carMaterials={
-    red:new THREE.MeshStandardMaterial({color:'#a94330',roughness:.9,metalness:.02}),
-    redLight:new THREE.MeshStandardMaterial({color:'#c45c42',roughness:.92}),
-    darkRed:new THREE.MeshStandardMaterial({color:'#672c25',roughness:1}),
-    glass:new THREE.MeshStandardMaterial({color:'#343b3a',roughness:.6,metalness:.02}),
-    glassLight:new THREE.MeshStandardMaterial({color:'#66716b',roughness:.55,metalness:.02}),
-    black:new THREE.MeshStandardMaterial({color:'#171918',roughness:1}),
-    tire:new THREE.MeshStandardMaterial({color:'#171817',roughness:1}),
-    hub:new THREE.MeshStandardMaterial({color:'#8b8b7c',roughness:.8,metalness:.1}),
-    chrome:new THREE.MeshStandardMaterial({color:'#8f8c7d',roughness:.7,metalness:.12}),
-    lamp:new THREE.MeshStandardMaterial({color:'#e6d9b2',emissive:'#6e5b38',emissiveIntensity:.08,roughness:.6})
+    red:new THREE.MeshLambertMaterial({color:'#a94330'}),
+    redLight:new THREE.MeshLambertMaterial({color:'#c45c42'}),
+    darkRed:new THREE.MeshLambertMaterial({color:'#672c25'}),
+    glass:new THREE.MeshLambertMaterial({color:'#343b3a',side:THREE.DoubleSide}),
+    glassLight:new THREE.MeshLambertMaterial({color:'#66716b',side:THREE.DoubleSide}),
+    black:new THREE.MeshLambertMaterial({color:'#171918'}),
+    tire:new THREE.MeshLambertMaterial({color:'#171817'}),
+    hub:new THREE.MeshLambertMaterial({color:'#8b8b7c'}),
+    chrome:new THREE.MeshLambertMaterial({color:'#8f8c7d'}),
+    lamp:new THREE.MeshLambertMaterial({color:'#e6d9b2',emissive:'#6e5b38',emissiveIntensity:.08})
   };
   // Side glazing is double-sided so the windows remain visible from every viewing angle.
   carMaterials.glass.side=THREE.DoubleSide;
@@ -588,6 +624,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
       addBox(car,1.25,.018,.025,rust,0,.57,1.05);
       addBox(car,.74,.018,.025,rust,0,.57,-1.72);
     }
+    mergeStaticMeshes(car);
     return car;
   }
   const cars=[];
@@ -608,7 +645,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   const starGroup=new THREE.Group();camera.add(starGroup);starGroup.visible=false;
   const starMats=[new THREE.LineBasicMaterial({color:'#dbe7ff',transparent:true,opacity:.82}),new THREE.LineBasicMaterial({color:'#f4e8c9',transparent:true,opacity:.65})];
   const streaks=[];
-  for(let i=0;i<9;i++){
+  for(let i=0;i<5;i++){
     const x=(Math.random()-.5)*105,y=24+Math.random()*23,z=-115-Math.random()*12;
     const len=1.4+Math.random()*3.6;
     const geom=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(-len,-len*.20,0)]);
@@ -617,14 +654,14 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
     streaks.push({line,x,y,z,len,speed:2.4+Math.random()*4.5});
   }
   const starPositions=[];
-  for(let i=0;i<300;i++)starPositions.push((Math.random()-.5)*120,20+Math.random()*48,-115-Math.random()*15);
+  for(let i=0;i<140;i++)starPositions.push((Math.random()-.5)*120,20+Math.random()*48,-115-Math.random()*15);
   const starGeo=new THREE.BufferGeometry();starGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPositions,3));
   const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:'#e9efff',size:.13,transparent:true,opacity:.85,sizeAttenuation:true}));starGroup.add(stars);
 
   const keys=Object.create(null);
-  let yaw=0,pitch=-.015,started=false,ended=false,transitioning=false,phase='day';
+  let yaw=0,pitch=-.015,targetYaw=0,targetPitch=-.015,started=false,ended=false,transitioning=false,phase='day';
   let startAt=0,nightAt=0,messageStarted=false,velocity=new THREE.Vector3();
-  let cameraMotionBlur=0,lastFilterValue='';
+  let cameraMotionBlur=0,lastEdgeOpacity=-1;
   const DAY_SECONDS=30,NIGHT_WALK_SECONDS=24.8,DAY_SPEED=2.0,NIGHT_SPEED=.78,mouseSensitivity=.0021;
   const backgroundTrack=document.getElementById('background-track');
   function tryImmersion(){
@@ -652,8 +689,9 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
   canvas.addEventListener('click',()=>{if(!started)begin();else if(!ended)tryImmersion();});
   document.addEventListener('mousemove',e=>{
     if(!started||ended||document.pointerLockElement!==canvas||transitioning)return;
-    yaw-=e.movementX*mouseSensitivity;pitch-=e.movementY*mouseSensitivity;pitch=Math.max(-1.25,Math.min(1.1,pitch));
-    camera.rotation.set(pitch,yaw,0,'YXZ');
+    targetYaw-=e.movementX*mouseSensitivity;
+    targetPitch-=e.movementY*mouseSensitivity;
+    targetPitch=Math.max(-1.25,Math.min(1.1,targetPitch));
     const turnSpeed=Math.hypot(e.movementX,e.movementY);
     cameraMotionBlur=Math.max(cameraMotionBlur,Math.min(2.15,turnSpeed*.018));
   });
@@ -709,6 +747,16 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
     try{if(document.pointerLockElement)document.exitPointerLock();}catch(e){}
   }
 
+  function updateCamera(dt){
+    // Exponential easing gives the mouse view a subtle, dreamlike glide
+    // while still following quick turns promptly.
+    const lookEase=1-Math.exp(-dt*19);
+    const yawDifference=Math.atan2(Math.sin(targetYaw-yaw),Math.cos(targetYaw-yaw));
+    yaw+=yawDifference*lookEase;
+    pitch+=(targetPitch-pitch)*lookEase;
+    camera.rotation.set(pitch,yaw,0,'YXZ');
+  }
+
   function updateMovement(dt){
     if(!started||ended||transitioning)return;
     const forwardInput=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
@@ -731,25 +779,61 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
     camera.rotation.set(pitch,yaw,0,'YXZ');
   }
 
-  const clock=new THREE.Clock();
+  let lastFrameTime=performance.now();
+  let perfWindowStart=lastFrameTime,perfFrameCount=0,perfFrameTime=0;
   function animate(now){
-    requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+    requestAnimationFrame(animate);
+    const actualFrameMs=Math.max(now-lastFrameTime,0);
+    const frameMs=Math.min(actualFrameMs,250);
+    lastFrameTime=now;
+    const dt=Math.min(actualFrameMs/1000,.08);
     const elapsed=started?(now/1000-startAt):0;
     if(started&&!ended&&phase==='day'&&!transitioning&&elapsed>=DAY_SECONDS)setNight();
     if(phase==='night'&&nightAt>0&&!messageStarted&&!ended&&now/1000-nightAt>NIGHT_WALK_SECONDS)showMessage();
+    updateCamera(dt);
     updateMovement(dt);
     cameraMotionBlur*=Math.exp(-dt*5.2);
-    const filterValue=cameraMotionBlur>.025?`blur(${cameraMotionBlur.toFixed(2)}px) saturate(${(1-cameraMotionBlur*.10).toFixed(3)})`:'none';
-    if(filterValue!==lastFilterValue){canvas.style.filter=filterValue;lastFilterValue=filterValue;}
+    // Fake a brief lens-pressure effect with a cheap vignette change, not a full-canvas blur.
+    const edgeOpacity=.38+Math.min(.16,cameraMotionBlur*.055);
+    if(Math.abs(edgeOpacity-lastEdgeOpacity)>.018){edgeSoftness.style.opacity=edgeOpacity.toFixed(2);lastEdgeOpacity=edgeOpacity;}
     if(phase==='night'&&!ended){
       streaks.forEach(s=>{s.x-=s.speed*dt;s.y-=s.speed*.20*dt;if(s.x<-62){s.x=62;s.y=24+Math.random()*23;}s.line.position.set(s.x,s.y,s.z);});
       stars.material.opacity=.68+.16*Math.sin(now*.0017);
     }
     renderer.render(scene,camera);
+
+    // Adapt internal resolution in short windows. Rendering remains uncapped;
+    // the scale only changes if the browser/GPU is struggling or has headroom.
+    perfFrameCount++;
+    perfFrameTime+=frameMs;
+    if(now-perfWindowStart>=1400){
+      const averageFrameMs=perfFrameTime/Math.max(1,perfFrameCount);
+      let nextScale=renderScale;
+      if(averageFrameMs>22)nextScale=Math.max(MIN_RENDER_SCALE,renderScale-.12);
+      else if(averageFrameMs<17.2)nextScale=Math.min(MAX_RENDER_SCALE,renderScale+.04);
+      if(Math.abs(nextScale-renderScale)>.005){
+        renderScale=nextScale;
+        renderer.setPixelRatio(renderScale);
+        renderer.setSize(window.innerWidth,window.innerHeight,true);
+      }
+      perfWindowStart=now;perfFrameCount=0;perfFrameTime=0;
+    }
   }
   requestAnimationFrame(animate);
-  function resize(){camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.25));}
+  function resize(){
+    const width=Math.max(1,window.innerWidth||document.documentElement.clientWidth);
+    const height=Math.max(1,window.innerHeight||document.documentElement.clientHeight);
+    camera.aspect=width/height;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(renderScale);
+    // updateStyle=true is essential: it updates both the WebGL drawing buffer
+    // and the canvas CSS dimensions when the browser enters/exits fullscreen.
+    renderer.setSize(width,height,true);
+  }
   window.addEventListener('resize',resize,{passive:true});
+  document.addEventListener('fullscreenchange',()=>requestAnimationFrame(resize));
+  document.addEventListener('webkitfullscreenchange',()=>requestAnimationFrame(resize));
+  window.addEventListener('orientationchange',()=>setTimeout(resize,120),{passive:true});
 })();
 </script>
 </body>
